@@ -1,0 +1,20 @@
+# secrets
+.env
+
+# your meetings (transcripts, summaries, optional audio)
+data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# models (downloaded on first run)
+models/*.onnx
+*.bin
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.log

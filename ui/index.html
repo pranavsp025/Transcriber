@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050507">
+<title>Transcriber</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='10' fill='%230b0b0e'/%3E%3Cpath d='M8 13v6M13 9v14M18 12v8M23 14v4' stroke='%238ea0ff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: Figtree; src: url(/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --bg: #050507; --text: #f3f3f6; --soft: #a5a5b0; --mute: #83838f; --line: #ffffff14; --glass: #ffffff0a;
+  --blue: #7d90ff; --red: #ff5a5f; --ease: cubic-bezier(.2, .8, .2, 1);
+  --rainbow: conic-gradient(from var(--a), #ff5a5f, #ffb84d, #4ade80, #38bdf8, #6d5dfc, #e879f9, #ff5a5f);
+}
+@property --a { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { overflow-x: clip; background: var(--bg); scrollbar-color: #2b2b35 transparent; }
+body { font: 400 16px/1.55 Figtree, system-ui, sans-serif; color: var(--text); min-height: 100dvh; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; padding: 0; }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* blue light behind glass rails */
+.sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(60vw 60vh at 100% 0, #1420c4 0, transparent 70%), radial-gradient(45vw 50vh at 0 100%, #0d1266 0, transparent 70%), var(--bg); }
+.sky::before { content: ""; position: absolute; inset: -60%; transform: rotate(33deg); background: repeating-linear-gradient(90deg, transparent 0 128px, #c3caff30 129px 131px, transparent 134px 176px); mask: radial-gradient(closest-side, #000, transparent); animation: drift 26s linear infinite; }
+.sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--bg) 32% 68%, transparent); }
+@keyframes drift { to { translate: 146px 96px; } }
+
+.app { position: relative; max-width: 720px; min-height: 100dvh; margin: auto; padding: 0 24px 270px; }
+
+/* header */
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 18px 0 14px; }
+header::before { content: ""; position: absolute; z-index: -1; inset: 0 -60px -12px; background: linear-gradient(var(--bg) 72%, transparent); mask: linear-gradient(90deg, transparent, #000 60px calc(100% - 60px), transparent); }
+.round { position: relative; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: linear-gradient(160deg, #26262c, #0f0f12 60%); box-shadow: inset 0 1px 0 #ffffff26, inset 0 0 0 1px #ffffff0d, 0 6px 16px #0008; transition: transform .35s var(--ease), background .3s; }
+.round:hover:not(:disabled) { transform: translateY(-2px); }
+.round:active:not(:disabled) { transform: scale(.93); }
+.round.on { background: #f3f3f6; color: #111; }
+.crumb { flex: 1; min-width: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(6px); transition: .35s var(--ease); }
+.crumb.show { opacity: 1; transform: none; }
+.find { position: absolute; left: 54px; right: 0; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 22px; background: #17171b; box-shadow: inset 0 0 0 1px #ffffff1f; clip-path: inset(0 0 0 100% round 22px); visibility: hidden; transition: clip-path .45s var(--ease), visibility .45s; }
+.find.open { clip-path: inset(0 round 22px); visibility: visible; }
+.find input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; }
+.find .num { color: var(--mute); font-size: 14px; }
+.menu { position: absolute; right: 0; top: 68px; min-width: 230px; padding: 6px; border-radius: 18px; background: #17171bf5; box-shadow: inset 0 0 0 1px #ffffff1a, 0 24px 60px #000c; transform-origin: 95% 0; animation: pop .25s var(--ease); }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; font-size: 15px; }
+.menu button:hover:not(:disabled) { background: #ffffff12; }
+.danger { color: #ff8286; }
+@keyframes pop { from { opacity: 0; transform: scale(.9) translateY(-6px); } }
+
+/* tabs */
+.tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 290px; margin: 6px auto 22px; }
+.tabs button { position: relative; display: flex; justify-content: center; align-items: center; gap: 8px; height: 44px; color: var(--mute); transition: color .3s; }
+.tabs button[aria-selected=true] { color: var(--text); }
+.tabs i { position: absolute; inset: 0 50% 0 0; border-radius: 22px; background: linear-gradient(#36363d, #212126); box-shadow: inset 0 1px 0 #ffffff2e, 0 8px 20px #0009; transition: transform .5s cubic-bezier(.3, 1.35, .5, 1); }
+.tabs[data-tab=transcript] i { transform: translateX(100%); }
+
+/* meeting card */
+.card { position: relative; border-radius: 34px; padding: 28px 28px 14px; background: radial-gradient(420px circle at var(--x, 85%) var(--y, 0%), #ffffff14, transparent 70%), linear-gradient(165deg, #17171a, #09090b 55%); box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0f, inset 0 -22px 44px -22px #ffffff1c, 0 30px 60px #0009; animation: rise .7s var(--ease) both; }
+h1 { font-size: clamp(28px, 6vw, 38px); font-weight: 300; line-height: 1.15; letter-spacing: -.02em; color: #8f8f9b; overflow-wrap: anywhere; }
+h1 b, .crumb b { font-weight: 400; color: #fff; }
+.crumb { color: #8f8f9b; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 14px; color: var(--soft); font-size: 15px; }
+.meta span { display: flex; align-items: center; gap: 7px; }
+.meta svg { width: 16px; height: 16px; }
+.fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .5s var(--ease), opacity .35s; }
+.fold > div { overflow: hidden; min-height: 0; margin: 0 -20px; padding: 0 20px; }
+.card.shut .fold { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.card h2 { font-size: 16px; font-weight: 500; margin: 24px 0 6px; }
+.kw { color: var(--mute); max-width: 52ch; }
+.people { display: flex; flex-wrap: wrap; gap: 18px; padding: 6px 0 4px; }
+.people > div { text-align: center; font-size: 13px; color: var(--soft); min-width: 60px; }
+.people .face { width: 54px; height: 54px; margin: 0 auto 7px; }
+.face { width: 42px; height: 42px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 600; color: #fff; background: radial-gradient(circle at 30% 22%, #ffffffb0, transparent 34%), radial-gradient(circle at 70% 85%, var(--c2), transparent 65%), var(--c1); box-shadow: 0 0 0 1px #ffffff26, 0 6px 18px color-mix(in srgb, var(--c1) 45%, transparent); text-shadow: 0 1px 4px #0007; }
+.chev { display: block; margin: 6px auto 0; padding: 8px 24px; color: var(--soft); }
+.chev svg { transition: transform .5s var(--ease); transform: rotate(180deg); }
+.card.shut .chev svg { transform: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.985); filter: blur(8px); } }
+
+/* transcript */
+.view { margin-top: 30px; }
+.turn { margin-bottom: 22px; animation: rise .6s var(--ease) both; animation-delay: calc(min(var(--i), 8) * 55ms); }
+.who { display: flex; align-items: center; gap: 11px; margin-bottom: 6px; line-height: 1.3; font-size: 14px; font-weight: 500; }
+.who .face { width: 34px; height: 34px; font-size: 13px; }
+.who small { display: block; color: var(--mute); font-size: 12px; font-weight: 400; }
+.said { font-size: 14px; line-height: 1.65; font-weight: 400; color: #d6d6de; }
+.seg { border-radius: 6px; cursor: pointer; transition: color .4s, background .2s; }
+.seg:hover { background: #ffffff0f; }
+.fresh { animation: ink 1.1s var(--ease) both; }
+@keyframes ink { from { opacity: 0; filter: blur(8px); } }
+.playing .seg { color: #696975; }
+.playing .seg.past { color: #b9b9c4; }
+.seg span { transition: color .3s; }
+.playing .seg span.lit { color: #fff; }
+mark { background: #7d90ff55; color: #fff; border-radius: 4px; }
+mark.cur { background: var(--blue); color: #08080c; }
+.blank { text-align: center; color: var(--soft); padding: 44px 20px; animation: rise .7s var(--ease) both; }
+.blank h3 { font-size: 24px; font-weight: 300; color: var(--text); margin-bottom: 8px; }
+.blank p { max-width: 42ch; margin: 0 auto 22px; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding: 0 22px; border-radius: 23px; font-weight: 500; background: linear-gradient(#36363d, #212126); box-shadow: inset 0 1px 0 #ffffff2e, 0 8px 20px #0008; transition: transform .3s var(--ease); }
+.pill:hover:not(:disabled) { transform: translateY(-2px); }
+.pill.light { background: #f3f3f6; color: #111; }
+.glow { position: relative; }
+.glow::before { content: ""; position: absolute; inset: -2px; z-index: -1; border-radius: 26px; background: var(--rainbow); animation: spin 5s linear infinite; }
+.glow::after { content: ""; position: absolute; inset: -8px; z-index: -2; border-radius: 30px; background: var(--rainbow); filter: blur(16px); opacity: .45; animation: spin 5s linear infinite; }
+.isolate { isolation: isolate; display: inline-block; }
+@keyframes spin { to { --a: 360deg; } }
+
+/* summary */
+.sec { padding: 22px 26px; margin-bottom: 14px; border-radius: 26px; background: linear-gradient(165deg, #141417, #0a0a0c); box-shadow: inset 0 1px 0 #ffffff1c, inset 0 0 0 1px #ffffff0b; animation: rise .6s var(--ease) both; animation-delay: calc(var(--i) * 80ms); }
+.sec h3 { font-size: 20px; font-weight: 400; margin-bottom: 10px; }
+.sec h4 { font-weight: 500; margin: 16px 0 4px; }
+.sec p, .sec li { color: #c5c5cf; }
+.sec ul { list-style: none; padding: 0; }
+.sec li { position: relative; padding: 4px 0 4px 20px; }
+.sec li::before { content: ""; position: absolute; left: 3px; top: 14px; width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
+.sec li.task { padding-left: 0; }
+.sec li.task::before { content: none; }
+.task label { display: flex; gap: 12px; cursor: pointer; }
+.task input { appearance: none; width: 21px; height: 21px; margin-top: 2px; border-radius: 7px; flex: none; box-shadow: inset 0 0 0 1.5px #6a6a78; transition: .25s var(--ease); cursor: pointer; }
+.task input:checked { background: var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21' fill='none' stroke='%23080810' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 11 3 3 6-7'/%3E%3C/svg%3E"); box-shadow: none; }
+.task input:checked + span { color: var(--mute); text-decoration: line-through; }
+.bones i { display: block; height: 14px; margin: 14px 0; border-radius: 7px; background: linear-gradient(100deg, #1b1b21 30%, #5464e0 48%, #b07be8 54%, #1b1b21 70%) 0 / 250% 100%; animation: sweep 1.7s linear infinite; }
+@keyframes sweep { from { background-position: 120% 0; } to { background-position: -60% 0; } }
+
+/* editing */
+[contenteditable] { outline: 0; border-radius: 8px; box-shadow: 0 0 0 1px #7d90ff66; background: #7d90ff14; padding: 2px 6px; cursor: text; white-space: pre-wrap; }
+[contenteditable]:focus { box-shadow: 0 0 0 2px var(--blue); }
+.editing :is(.turn, .card, .sec) { animation: none; }
+.editing .said .seg { display: block; margin-bottom: 8px; color: var(--text); }
+.md { width: 100%; min-height: 380px; resize: none; border: 0; outline: 0; padding: 22px 26px; border-radius: 26px; background: #111114; box-shadow: inset 0 0 0 1px #7d90ff66; line-height: 1.7; field-sizing: content; }
+.md:focus { box-shadow: inset 0 0 0 2px var(--blue); }
+.pick { display: block; margin: 14px 0 6px; padding: 5px 10px; border: 0; border-radius: 10px; background: #1b1b20; color: var(--soft); font-size: 14px; }
+.hint { color: var(--mute); font-size: 14px; margin-bottom: 14px; }
+
+/* dock */
+.dock { position: fixed; z-index: 6; bottom: 0; left: 50%; translate: -50% 0; width: min(720px, 100%); padding: 24px 28px max(20px, env(safe-area-inset-bottom)); border-radius: 38px 38px 0 0; background: linear-gradient(#1d1d21, #0a0a0c 70%); box-shadow: inset 0 1px 0 #ffffff2e, 0 -30px 60px #000c; animation: up .8s var(--ease) both; }
+@keyframes up { from { transform: translateY(100%); } }
+#wave { display: block; width: 100%; height: 56px; cursor: pointer; border-radius: 8px; touch-action: none; }
+.times { display: flex; justify-content: space-between; color: var(--soft); font-size: 13px; margin: 2px 0 6px; }
+.ctl { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.mid { display: flex; align-items: center; gap: 24px; }
+.mid > button:not(.big) { padding: 10px; color: var(--soft); transition: color .2s; }
+.mid > button:not(.big):hover:not(:disabled) { color: #fff; }
+.big { position: relative; isolation: isolate; width: 66px; height: 66px; border-radius: 50%; display: grid; place-items: center; background: #111114; transition: transform .35s var(--ease); }
+.big::before, .big::after { content: ""; position: absolute; inset: -3px; z-index: -2; border-radius: 50%; background: var(--rainbow); animation: spin 6s linear infinite; }
+.big::after { inset: -6px; z-index: -3; filter: blur(14px); opacity: .4; transition: opacity .4s; }
+.big u { position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: linear-gradient(160deg, #26262c, #0c0c0e); }
+.big:hover:not(:disabled) { transform: scale(1.06); }
+.big:active:not(:disabled) { transform: scale(.95); }
+.big.hot::after { opacity: .9; }
+.big.rec::before, .big.rec::after { background: var(--red); }
+.big.rec::after { animation: beat 1.6s ease-in-out infinite; }
+@keyframes beat { 50% { transform: scale(1.22); opacity: .3; } }
+.big svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--red); }
+.ctl > :last-child { justify-self: end; }
+.live .dot { animation: beat 1.4s infinite; }
+.say { text-align: center; color: var(--soft); font-size: 14px; margin-top: 12px; min-height: 22px; }
+
+/* panels */
+dialog { border: 0; color: inherit; background: #101013; box-shadow: inset 0 0 0 1px #ffffff14, 0 40px 100px #000; }
+dialog::backdrop { background: #020208b0; backdrop-filter: blur(8px); animation: fade .3s; }
+@keyframes fade { from { opacity: 0; } }
+#list { position: fixed; margin: 0; left: 0; top: 0; height: 100dvh; max-height: none; width: min(390px, 92vw); padding: 24px 16px; border-radius: 0 32px 32px 0; overflow: auto; }
+#list[open] { animation: slide .5s var(--ease); }
+@keyframes slide { from { transform: translateX(-100%); } }
+.top { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 16px; font-size: 24px; font-weight: 300; }
+.tools { display: flex; gap: 8px; }
+.shut-list { display: none; }
+.field { width: 100%; height: 46px; padding: 0 16px; border: 0; border-radius: 16px; background: #1b1b20; box-shadow: inset 0 0 0 1px #ffffff12; }
+.day { padding: 20px 10px 6px; font-size: 13px; color: var(--mute); }
+.row { display: block; width: 100%; padding: 12px 14px; border-radius: 18px; text-align: left; transition: background .2s; animation: rise .45s var(--ease) both; animation-delay: calc(min(var(--i), 10) * 35ms); }
+.row:hover { background: #ffffff0c; }
+.row[aria-current=true] { background: #ffffff17; }
+.row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { color: var(--mute); }
+.row .livetxt { color: #ff8286; }
+#prefs, #ask { margin: auto; width: min(440px, 92vw); padding: 24px; border-radius: 32px; }
+#prefs[open], #ask[open] { animation: rise .4s var(--ease); }
+#prefs label { display: block; margin-bottom: 16px; font-size: 15px; }
+#prefs label small { display: block; color: var(--mute); font-size: 13px; margin-top: 4px; }
+#prefs .field { margin-top: 6px; }
+#prefs .check { display: flex; gap: 12px; align-items: flex-start; }
+.check input { accent-color: var(--blue); width: 18px; height: 18px; margin-top: 3px; }
+.acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+#ask p { color: var(--soft); margin-top: 6px; }
+#toast { position: fixed; inset: auto; border: 0; margin: 0; left: 50%; bottom: 250px; max-width: 90vw; padding: 12px 20px; border-radius: 24px; background: #f3f3f6; color: #111; font-weight: 500; font-size: 15px; transform: translate(-50%, 0); }
+#toast:popover-open { animation: toast .45s var(--ease); }
+@keyframes toast { from { opacity: 0; transform: translate(-50%, 24px) scale(.94); } }
+/* phones: edge to edge */
+@media (max-width: 600px) {
+  .sky { background: radial-gradient(130vw 46vh at 85% -6%, #1a27d8 0, #0d1266 38%, transparent 75%), var(--bg); }
+  .sky::after { background: linear-gradient(transparent 12%, var(--bg) 58%); }
+  .app { --pad: max(20px, env(safe-area-inset-left), env(safe-area-inset-right)); padding: 0 var(--pad) calc(215px + env(safe-area-inset-bottom)); }
+  header { gap: 8px; margin: 0 calc(var(--pad) * -1); padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+  header::before { inset: 0 0 -10px; mask: none; background: linear-gradient(#070822, #070822d9 65%, transparent); opacity: 0; transition: opacity .3s; }
+  header:has(.show)::before { opacity: 1; }
+  .find { left: 68px; right: 16px; }
+  .menu { right: 16px; top: calc(64px + env(safe-area-inset-top)); }
+  .menu button { padding-block: 13px; }
+  .tabs { width: 100%; margin: 4px 0 18px; padding: 0; border-radius: 24px; background: #ffffff0d; }
+  .tabs button, .tabs i { height: 48px; border-radius: 24px; }
+  .card { margin: 0 calc(var(--pad) * -1); padding: 28px var(--pad) 10px; border-radius: 36px; box-shadow: inset 0 1px 0 #ffffff2e, inset 0 -22px 44px -22px #ffffff1c, 0 -20px 60px #0006; }
+  .fold > div { margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); }
+  .people { flex-wrap: nowrap; gap: 14px; overflow-x: auto; margin: 0 calc(var(--pad) * -1); padding: 8px var(--pad); scrollbar-width: none; }
+  .people > div { flex: none; }
+  .kw { max-width: none; }
+  .view { margin-top: 26px; }
+  .editing .said { font-size: 16px; } /* below 16px iPhones zoom in when you tap to edit */
+  .sec { margin: 0 calc(var(--pad) * -1) 8px; padding: 24px var(--pad); border-radius: 30px; box-shadow: inset 0 1px 0 #ffffff1f; }
+  .md { width: calc(100% + var(--pad) * 2); margin: 0 calc(var(--pad) * -1); padding: 22px var(--pad); }
+  .pick, #prefs label { font-size: 16px; }
+  .dock { width: 100%; padding: 18px var(--pad, 20px) calc(14px + env(safe-area-inset-bottom)); padding-inline: 20px; border-radius: 34px 34px 0 0; }
+  #wave { height: 44px; }
+  .times { margin: 0; }
+  .big { width: 60px; height: 60px; }
+  .mid { gap: 16px; }
+  .mid > button:not(.big) { padding: 13px; }
+  .say { margin-top: 10px; }
+  #toast { width: max-content; bottom: calc(215px + env(safe-area-inset-bottom)); }
+  #list { width: 100vw; max-width: none; padding: calc(20px + env(safe-area-inset-top)) 12px 20px; border-radius: 0; }
+  .shut-list { display: grid !important; }
+  .row { padding: 14px; }
+  #prefs, #ask { width: 100vw; max-width: none; max-height: 92dvh; margin: auto 0 0; padding: 26px 20px calc(20px + env(safe-area-inset-bottom)); border-radius: 34px 34px 0 0; }
+  #prefs[open], #ask[open] { animation: up .45s var(--ease); }
+  .acts .pill { flex: 1; }
+}
+@media (hover: none) { .round:hover:not(:disabled), .pill:hover:not(:disabled), .big:hover:not(:disabled) { transform: none; } .seg:hover { background: none; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<svg style="display:none">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 1-4L16 5l3 3L8 19zM13 20h7"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-sum" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 4v16M12.5 9H16M12.5 13H16"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.8c0-1 1-1.6 1.900-1.100l9.300 5.900c.9.500.9 1.800 0 2.300l-9.300 5.900c-.9.500-1.900-.1-1.900-1.100z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.500" y="5" width="4" height="14" rx="1.500"/><rect x="13.500" y="5" width="4" height="14" rx="1.500"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 6v12l-9-6zM6 6v12"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 6v12l9-6zM18 6v12"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.8 5.500 3.500 8.200 9 9-5.500.8-8.200 3.500-9 9-.8-5.500-3.500-8.200-9-9 5.500-.8 8.200-3.500 9-9z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l1 13h8l1-13"/></symbol>
+</svg>
+<div class="sky"></div>
+
+<main class="app" id="app">
+  <header>
+    <button class="round" id="bList" aria-label="All meetings"><svg><use href="#i-back"/></svg></button>
+    <div class="crumb" id="crumb"></div>
+    <button class="round" id="bFind" aria-label="Search this transcript"><svg><use href="#i-find"/></svg></button>
+    <button class="round" id="bCancel" aria-label="Discard changes" hidden><svg><use href="#i-x"/></svg></button>
+    <button class="round" id="bEdit" aria-label="Edit"><svg><use href="#i-edit"/></svg></button>
+    <button class="round" id="bMenu" aria-label="More options" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-dots"/></svg></button>
+    <div class="find" id="find"><svg><use href="#i-find"/></svg><input id="q" placeholder="Search this transcript" aria-label="Search this transcript"><span class="num" id="hits"></span><button id="bFindX" aria-label="Close search"><svg><use href="#i-x"/></svg></button></div>
+    <div class="menu" id="menu" hidden></div>
+  </header>
+  <div id="page"></div>
+</main>
+
+<section class="dock" id="dock" aria-label="Player">
+  <canvas id="wave" role="slider" tabindex="0" aria-label="Position" aria-valuemin="0" aria-valuenow="0"></canvas>
+  <div class="times num"><span id="t0">0:00</span><span id="t1">0:00</span></div>
+  <div class="ctl">
+    <button class="round num" id="bSpeed" aria-label="Playback speed">1×</button>
+    <div class="mid">
+      <button id="bPrev" aria-label="Previous speaker"><svg><use href="#i-prev"/></svg></button>
+      <button class="big" id="bBig"><u></u><svg><use/></svg></button>
+      <button id="bNext" aria-label="Next speaker"><svg><use href="#i-next"/></svg></button>
+    </div>
+    <button class="round" id="bRec" aria-label="New recording"><i class="dot"></i></button>
+  </div>
+  <div class="say" id="say" role="status"></div>
+</section>
+<audio id="au" preload="metadata"></audio>
+
+<dialog id="list" aria-label="Meetings">
+  <div class="top">Meetings<span class="tools"><button class="round" id="bPrefs" aria-label="Settings"><svg><use href="#i-gear"/></svg></button><button class="round shut-list" data-close aria-label="Close meetings"><svg><use href="#i-x"/></svg></button></span></div>
+  <input class="field" id="lq" placeholder="Search all meetings" aria-label="Search all meetings">
+  <div id="rows"></div>
+</dialog>
+<dialog id="prefs" aria-label="Settings"><form id="pf">
+  <div class="top" style="padding-inline:0">Settings</div>
+  <label>Speech model<select class="field" name="model"><option>tiny<option>base<option>small<option>medium<option>large-v3-turbo</select><small>Larger is more accurate but slower. A new model downloads on first use.</small></label>
+  <label>Language<input class="field" name="language" placeholder="Detect automatically" pattern="[a-z]{2,3}" title="A language code such as en"><small>A code such as en or hi. Setting it is faster and more accurate.</small></label>
+  <label>Transcribe every (seconds)<input class="field" name="chunk_sec" type="number" min="5" max="300" required></label>
+  <label class="check"><input type="checkbox" name="save_audio"><span>Keep the audio<small>Off: each chunk is discarded once it is transcribed, so there is no playback. On: about 14 MB per hour.</small></span></label>
+  <label>Gemini API key<input class="field" name="gemini_key" type="password" autocomplete="off"><small>Used only for summaries, which send the transcript to Google. Stored in .env in this folder.</small></label>
+  <div class="acts"><button type="button" class="pill" data-close>Cancel</button><button class="pill light">Save</button></div>
+</form></dialog>
+<dialog id="ask" aria-labelledby="askT"><form method="dialog"><div class="top" id="askT" style="padding:0"></div><p id="askP"></p><div class="acts"><button class="pill" value="">Cancel</button><button class="pill light" value="yes" id="askY"></button></div></form></dialog>
+<div id="toast" role="alert" popover="manual"></div>
+
+<script>
+const $ = id => document.getElementById(id), page = $('page'), au = $('au');
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+const ico = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const clock = s => { s = Math.max(0, Math.round(s || 0)); const h = s / 3600 | 0, m = (s / 60 | 0) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const COLORS = [['#1597c9', '#0a2a5e'], ['#c9772b', '#4d1d10'], ['#8b6cf0', '#e06ab8'], ['#2fa37c', '#0c3b47'], ['#d0486a', '#3d1147'], ['#a8a13a', '#3b4410']];
+
+let cur = null, turns = [], segs = [], tab = 'transcript', edit = false, shut = false, live = { state: 'idle', levels: [] }, prefs = {}, lastError = '';
+
+async function api(path, method = 'GET', body) {
+  let r;
+  try { r = await fetch('/api/' + path, { method, body: body && JSON.stringify(body) }); }
+  catch { throw Error('The Transcriber is not running. Start it with ./run.sh'); }
+  const d = await r.json();
+  if (!r.ok) throw Error(d.error);
+  return d;
+}
+const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message); } };
+let toastT;
+function toast(msg) { const t = $('toast'); if (t.matches(':popover-open')) t.hidePopover(); t.textContent = msg; t.showPopover(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover(), 4200); }
+function ask(title, text, yes) {
+  $('askT').textContent = title; $('askP').textContent = text; $('askY').textContent = yes; $('ask').returnValue = ''; $('ask').showModal();
+  return new Promise(r => $('ask').addEventListener('close', () => r($('ask').returnValue === 'yes'), { once: true }));
+}
+
+/* ---- transcript text <-> segments ---- */
+const daySec = t => t.split(':').reduce((a, b) => a * 60 + +b, 0);
+function parse(m) {
+  segs = []; turns = [];
+  const start = daySec(m.start.slice(11));
+  for (const line of m.transcript.split('\n')) {
+    const x = line.match(/^\[(\d\d:\d\d:\d\d)\] ([^:]+): (.*)$/);
+    if (x) segs.push({ time: x[1], at: (daySec(x[1]) - start + 86400) % 86400, who: x[2], text: x[3] });
+    else if (line.trim() && segs.length) segs.at(-1).text += ' ' + line.trim();
+    else if (line.trim()) segs.push({ time: m.start.slice(11), at: 0, who: 'Notes', text: line.trim() });
+  }
+  segs.forEach((s, i) => {
+    s.i = i;
+    if (turns.at(-1)?.who === s.who) turns.at(-1).segs.push(s); else turns.push({ who: s.who, segs: [s] });
+  });
+}
+const people = () => [...new Set(segs.map(s => s.who))];
+function face(who) {
+  const n = who === 'You' ? 0 : 1 + Math.max(0, people().filter(p => p !== 'You').indexOf(who)) % (COLORS.length - 1), [a, b] = COLORS[n];
+  return `<div class="face" aria-hidden="true" style="--c1:${a};--c2:${b}">${esc(who.match(/^Speaker (\d+)$/)?.[1] ?? who[0].toUpperCase())}</div>`;
+}
+const twoTone = t => { const [a, ...r] = t.split(' '); return `<b>${esc(a)}</b> ${esc(r.join(' '))}`; };
+const isLive = () => cur && live.meeting_id === cur.id && live.state !== 'idle';
+const length = () => cur?.end ? (new Date(cur.end) - new Date(cur.start)) / 1000 : isLive() ? live.elapsed : 0;
+
+/* ---- rendering ---- */
+function render(from = 0) {
+  $('app').classList.toggle('editing', edit);
+  $('bFind').hidden = edit || !cur; $('bMenu').hidden = edit || !cur; $('bEdit').hidden = !cur; $('bCancel').hidden = !edit;
+  $('bEdit').classList.toggle('on', edit); $('bEdit').setAttribute('aria-label', edit ? 'Save changes' : 'Edit');
+  $('bEdit').querySelector('use').setAttribute('href', edit ? '#i-ok' : '#i-edit');
+  if (!cur) {
+    $('crumb').innerHTML = ''; document.title = 'Transcriber';
+    page.innerHTML = `<div class="blank" style="padding-top:22vh"><h3>Record your first meeting</h3><p>Press the button below when a call starts. Your mic and the call's audio are transcribed on this computer.</p></div>`;
+    return dock();
+  }
+  document.title = cur.title + ' · Transcriber';
+  $('crumb').innerHTML = twoTone(cur.title);
+  const ce = edit ? 'contenteditable="plaintext-only" spellcheck="true"' : '', words = people();
+  page.innerHTML = `
+    <div class="tabs" role="tablist" data-tab="${tab}"><i></i>
+      <button role="tab" aria-selected="${tab === 'summary'}" data-go="summary">${ico('sum')}Summary</button>
+      <button role="tab" aria-selected="${tab === 'transcript'}" data-go="transcript">${ico('mic')}Transcript</button></div>
+    <section class="card ${shut && !edit ? 'shut' : ''}" ${from ? 'style="animation:none"' : ''}>
+      <h1 id="title" ${ce} aria-label="Title">${edit ? esc(cur.title) : twoTone(cur.title)}</h1>
+      <div class="meta num"><span>${ico('cal')}${new Date(cur.start).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span><span>${ico('clock')}<span id="len">${clock(length())}</span></span></div>
+      <div class="fold"><div>
+        ${cur.keywords || edit ? `<h2>Summary keywords</h2><p class="kw" id="kw" ${ce} aria-label="Keywords">${esc(cur.keywords)}</p>` : ''}
+        ${words.length ? `<h2>Speakers</h2><div class="people">${words.map(w => `<div>${face(w)}<div class="name" data-who="${esc(w)}" ${isLive() ? '' : ce} aria-label="Speaker name">${esc(w)}</div></div>`).join('')}</div>` : ''}
+      </div></div>
+      ${(cur.keywords || words.length) && !edit ? `<button class="chev" id="chev" aria-label="Show or hide details" aria-expanded="${!shut}">${ico('down')}</button>` : '<div style="height:14px"></div>'}
+    </section>
+    <section class="view" id="view" role="tabpanel"></section>`;
+  view(from); dock();
+}
+
+function view(from = 0) {
+  const v = $('view'); if (!v) return;
+  if (tab === 'summary') v.innerHTML = summaryHTML();
+  else if (!segs.length) v.innerHTML = `<div class="blank"><h3>${isLive() ? 'Listening' : 'No speech found'}</h3><p>${isLive() ? 'The first lines appear after about ' + esc(prefs.chunk_sec || 30) + ' seconds.' : 'Nothing was transcribed in this meeting.'}</p></div>`;
+  else {
+    const ed = edit && !isLive();
+    v.innerHTML = (ed ? '<p class="hint">Clear a line to remove it. Rename a speaker in the card above, or give two the same name to merge them.</p>' : '') + turns.map((t, i) => {
+      const old = from && t.segs[0].i < from;
+      return `<article class="turn" style="--i:${from ? 0 : i};${old ? 'animation:none' : ''}"><div class="who">${face(t.who)}<div>${esc(t.who)}<small class="num">${clock(t.segs[0].at)}</small></div></div>
+      <p class="said">${t.segs.map(s => (ed ? picker(s) : '') + `<span class="seg ${from && s.i >= from ? 'fresh' : ''}" data-i="${s.i}" ${ed ? 'contenteditable="plaintext-only" spellcheck="true"' : ''}>${ed ? esc(s.text) : s.text.split(' ').map(w => `<span>${esc(w)}</span>`).join(' ')}</span>`).join(ed ? '' : ' ')}</p></article>`;
+    }).join('');
+    lit = -1; paintWords();
+  }
+}
+
+function picker(s) {
+  const all = people(); let n = 1; while (all.includes('Speaker ' + n)) n++;
+  return `<select class="pick" data-seg="${s.i}" aria-label="Who said this line">${all.map(p => `<option value="${esc(p)}" ${p === s.who ? 'selected' : ''}>${esc(p)}</option>`).join('')}<option value="Speaker ${n}">New: Speaker ${n}</option></select>`;
+}
+
+function summaryHTML() {
+  if (cur.summarizing) return `<div class="sec bones" style="--i:0" role="status"><h3>Reading the transcript…</h3>${[96, 88, 92, 60].map(w => `<i style="width:${w}%"></i>`).join('')}</div><div class="sec bones" style="--i:1">${[40, 84, 72].map(w => `<i style="width:${w}%"></i>`).join('')}</div>`;
+  if (edit) return `<p class="hint">Use ## for a heading, - for a bullet and - [ ] for a task.</p><textarea class="md" id="md" aria-label="Summary">${esc(cur.summary)}</textarea>`;
+  if (!cur.summary) return `<div class="blank"><h3>No summary yet</h3><p>${isLive() ? 'You can summarize once the recording is finished.' : 'Gemini writes an overview, decisions and action items from the transcript. The transcript text is sent to Google.'}</p>${isLive() || !segs.length ? '' : `<span class="isolate"><button class="pill glow" data-sum>${ico('spark')}Summarize with Gemini</button></span>`}</div>`;
+  let out = '', list = false, open = false, n = 0;
+  const end = () => { if (list) out += '</ul>'; list = false; };
+  const box = () => { if (!open) { out += `<div class="sec" style="--i:${n++}">`; open = true; } };
+  const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  cur.summary.split('\n').forEach((l, i) => {
+    let m;
+    if (!l.trim()) return;
+    if (m = l.match(/^##? (.*)/)) { end(); if (open) out += '</div>'; open = false; box(); out += `<h3>${fmt(m[1])}</h3>`; return; }
+    box();
+    if (m = l.match(/^###+ (.*)/)) { end(); out += `<h4>${fmt(m[1])}</h4>`; }
+    else if (m = l.match(/^\s*[-*] (.*)/)) {
+      if (!list) out += '<ul>'; list = true;
+      const t = m[1].match(/^\[([ x])\] (.*)/i);
+      out += t ? `<li class="task"><label><input type="checkbox" data-line="${i}" ${t[1] === ' ' ? '' : 'checked'}><span>${fmt(t[2])}</span></label></li>` : `<li>${fmt(m[1])}</li>`;
+    } else { end(); out += `<p>${fmt(l)}</p>`; }
+  });
+  end(); return out + (open ? '</div>' : '');
+}
+
+/* ---- meetings ---- */
+let opening = 0;
+async function open(id) {
+  const n = ++opening, m = await api('meetings/' + id);
+  if (n !== opening) return;
+  cur = m; edit = false; closeFind(); parse(cur); location.hash = id;
+  au.pause(); $('app').classList.remove('playing');
+  if (cur.audio && !isLive()) au.src = `/api/meetings/${id}/audio`; else au.removeAttribute('src');
+  grow = 0; if (cur.summarizing) waitSummary(id);
+  scrollTo({ top: 0 }); render();
+}
+async function refresh() { // live meeting: add only what is new
+  const id = cur.id, m = await api('meetings/' + id);
+  if (cur?.id !== id || edit) return;
+  const had = segs.length, changed = m.transcript !== cur.transcript || m.status !== cur.status || m.title !== cur.title;
+  const ready = m.audio && m.status === 'done' && !au.getAttribute('src');
+  cur = m; if (ready) { au.src = `/api/meetings/${id}/audio`; grow = 0; }
+  if (!changed) return;
+  const bottom = innerHeight + scrollY > document.documentElement.scrollHeight - 160;
+  parse(cur); render(had || 1);
+  if (bottom && tab === 'transcript' && segs.length > had) scrollTo({ top: document.documentElement.scrollHeight, behavior: still.matches ? 'auto' : 'smooth' });
+}
+async function rows() {
+  const q = $('lq').value, ms = await api('meetings?q=' + encodeURIComponent(q));
+  if (q !== $('lq').value) return;
+  let day = '';
+  $('rows').innerHTML = ms.map((m, i) => {
+    const d = new Date(m.start), label = d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }), head = label !== day ? `<div class="day">${label}</div>` : ''; day = label;
+    return head + `<button class="row" style="--i:${i}" data-id="${m.id}" aria-current="${m.id === cur?.id}"><span>${esc(m.title)}</span><small class="num">${m.status === 'done' ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (m.end ? ' · ' + clock((new Date(m.end) - d) / 1000) : '') + (m.summary ? ' · Summarized' : '') : `<span class="livetxt">${m.status === 'live' ? 'Recording now' : 'Finishing'}</span>`}</small></button>`;
+  }).join('') || `<div class="blank"><p>${q ? 'No meetings match that search.' : 'Your recordings will be listed here.'}</p></div>`;
+}
+
+/* ---- editing ---- */
+async function save() {
+  const body = { title: $('title').textContent.trim() || cur.title };
+  if ($('kw')) body.keywords = $('kw').textContent.trim();
+  if (tab === 'summary' && $('md')) body.summary = $('md').value;
+  if (!isLive() && segs.length) {
+    const names = {};
+    document.querySelectorAll('.name').forEach(n => names[n.dataset.who] = n.textContent.replace(/[:\s]+/g, ' ').trim() || n.dataset.who);
+    const text = {}, by = {};
+    document.querySelectorAll('.pick').forEach(p => by[p.dataset.seg] = p.value);
+    if (tab === 'transcript') document.querySelectorAll('#view .seg').forEach(s => text[s.dataset.i] = s.textContent.replace(/\s+/g, ' ').trim());
+    const out = segs.map(s => ({ ...s, who: names[by[s.i] ?? s.who] ?? by[s.i] ?? s.who, text: text[s.i] ?? s.text })).filter(s => s.text).map(s => `[${s.time}] ${s.who}: ${s.text}`).join('\n');
+    if (out !== segs.map(s => `[${s.time}] ${s.who}: ${s.text}`).join('\n')) body.transcript = out;
+  }
+  cur = await api('meetings/' + cur.id, 'PATCH', body); parse(cur); edit = false; render(); toast('Changes saved');
+}
+const dirty = () => edit && page.dataset.dirty === '1';
+page.addEventListener('input', e => { if (edit) page.dataset.dirty = '1'; });
+const leaveEdit = async () => !dirty() || await ask('Discard your changes?', 'The edits you made here have not been saved.', 'Discard');
+function setEdit(on) { edit = on; page.dataset.dirty = ''; if (on) { closeFind(); au.pause(); } render(); }
+
+/* ---- summary ---- */
+async function summarize() {
+  if (cur.summary && !await ask('Write a new summary?', 'This replaces the current summary, including any edits you made to it.', 'Replace')) return;
+  if (!prefs.gemini) { openPrefs(); toast('Add a Gemini API key to use summaries'); return; }
+  const id = cur.id; tab = 'summary'; cur.summarizing = true; render(1);
+  try { const m = await api(`meetings/${id}/summary`, 'POST'); if (cur?.id === id && !edit) { cur = m; render(); } else toast('Summary ready: ' + m.title); }
+  catch (e) { toast(e.message); if (cur?.id === id) { cur.summarizing = false; if (!edit) render(1); } }
+}
+function waitSummary(id) { setTimeout(guard(async () => { if (cur?.id !== id || !cur.summarizing) return; const m = await api('meetings/' + id); if (cur?.id !== id) return; if (m.summarizing) return waitSummary(id); cur = m; if (!edit) render(); }), 2000); }
+
+/* ---- player and recorder dock ---- */
+const mode = () => isLive() ? live.state : au.getAttribute('src') ? 'play' : live.state === 'idle' ? 'new' : 'away';
+function dock() {
+  const m = mode(), big = $('bBig'), icon = { recording: 'stop', play: au.paused ? 'play' : 'pause' }[m] || 'mic';
+  big.querySelector('use').setAttribute('href', '#i-' + icon);
+  big.setAttribute('aria-label', { recording: 'Stop recording', processing: 'Finishing', play: au.paused ? 'Play' : 'Pause', new: 'Start recording', away: 'Go to the current recording' }[m]);
+  big.className = 'big' + (m === 'recording' ? ' rec' : '') + (m === 'play' && !au.paused ? ' hot' : ''); big.disabled = m === 'processing';
+  for (const b of ['bPrev', 'bNext', 'bSpeed']) $(b).style.visibility = m === 'play' ? '' : 'hidden';
+  $('bRec').style.visibility = m === 'play' ? '' : 'hidden';
+  $('bRec').classList.toggle('live', live.state !== 'idle'); $('bRec').setAttribute('aria-label', live.state === 'idle' ? 'New recording' : 'Go to the current recording');
+  $('say').textContent = { recording: 'Recording your mic and the call audio', processing: 'Finishing the transcript…', new: cur && segs.length ? 'Press to record a new meeting' : 'Press to start recording', away: 'Another meeting is being recorded', play: '' }[m];
+  $('say').hidden = m === 'play';
+}
+const startRec = guard(async () => {
+  if (!await leaveEdit()) return;
+  if (live.state !== 'idle') return open(live.meeting_id);
+  const { id } = await api('record/start', 'POST'); live = await api('state'); tab = 'transcript'; await open(id);
+});
+$('bRec').onclick = startRec;
+$('bBig').onclick = guard(async () => {
+  const m = mode();
+  if (m === 'play') return au.paused ? au.play() : au.pause();
+  if (m === 'recording') { await api('record/stop', 'POST'); $('bBig').disabled = true; return; }
+  return startRec();
+});
+au.onplay = au.onpause = au.onended = () => { $('app').classList.toggle('playing', !au.paused || au.currentTime > 0 && !au.ended); dock(); };
+au.onerror = () => { if (au.getAttribute('src')) toast('This recording could not be played'); };
+const total = () => isFinite(au.duration) && au.duration || length();
+const seek = t => { if (mode() === 'play') { au.currentTime = Math.min(Math.max(0, t), total()); $('app').classList.toggle('playing', true); paintWords(); } };
+$('bPrev').onclick = () => seek(turns.findLast(t => t.segs[0].at < au.currentTime - 2)?.segs[0].at ?? 0);
+$('bNext').onclick = () => { const t = turns.find(t => t.segs[0].at > au.currentTime + .3); if (t) seek(t.segs[0].at); };
+$('bSpeed').onclick = () => { const s = [1, 1.25, 1.5, 2]; au.defaultPlaybackRate = au.playbackRate = s[(s.indexOf(au.playbackRate) + 1) % s.length]; $('bSpeed').textContent = au.playbackRate + '×'; };
+
+let lit = -1;
+function paintWords() { // light words as they are spoken (timing inside a line is estimated)
+  if (tab !== 'transcript' || edit || !$('app').classList.contains('playing')) return;
+  const t = au.currentTime, i = segs.findLastIndex(s => s.at <= t + .05), els = document.querySelectorAll('#view .seg');
+  if (i !== lit) {
+    els.forEach((e, k) => { e.classList.toggle('past', k < i); if (k !== i) e.querySelectorAll('.lit').forEach(w => w.classList.remove('lit')); });
+    if (els[i] && !au.paused) { const r = els[i].getBoundingClientRect(); if (r.top < 90 || r.bottom > innerHeight - 250) els[i].scrollIntoView({ block: 'center', behavior: still.matches ? 'auto' : 'smooth' }); }
+    lit = i;
+  }
+  if (!els[i]) return;
+  const words = els[i].children, room = (segs[i + 1]?.at ?? total()) - segs[i].at, dur = Math.max(.5, Math.min(room, words.length * .38));
+  const upto = Math.ceil((t - segs[i].at) / dur * words.length);
+  for (let k = 0; k < words.length; k++) words[k].classList.toggle('lit', k <= upto);
+}
+
+const cv = $('wave'), cx = cv.getContext('2d'); let grow = 0, shown = [], hover = null;
+function draw() {
+  requestAnimationFrame(draw);
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
+  const m = mode(), n = Math.floor(w / 5), now = performance.now() / 1000, p = total() ? au.currentTime / total() : 0;
+  grow = still.matches ? 1 : Math.min(1, grow + .018);
+  for (let i = 0; i < n; i++) {
+    let v, c = '#5b5b67';
+    if (m === 'play') {
+      const pk = cur.peaks, a = pk.length ? pk[Math.floor(i / n * pk.length)] : .15, k = Math.min(1, Math.max(0, grow * 2.2 - i / n * 1.2));
+      v = a * (1 - (1 - k) ** 3);
+      if (!au.paused && !still.matches) v *= 1 + .35 * Math.exp(-(((i / n - p) * 26) ** 2)) * Math.sin(now * 9 + i);
+      if (i / n <= p && p > 0) c = '#fff'; else if (hover !== null && i / n <= hover) c = '#9a9aa8';
+    } else if (m === 'recording') {
+      const L = live.levels, target = L.length ? L[Math.floor(i / n * L.length)] : 0;
+      v = shown[i] = (shown[i] || 0) + (target - (shown[i] || 0)) * .14; c = `hsl(${356 - i / n * 6} 100% ${45 + i / n * 27}%)`;
+    } else v = .05 + (still.matches ? 0 : .07 * (1 + Math.sin(now * (m === 'processing' ? 5 : 1.4) + i * .22)));
+    const bar = Math.max(2.5, v * (h - 6)); cx.fillStyle = c; cx.beginPath(); cx.roundRect(i * 5 + 1, (h - bar) / 2, 2.5, bar, 1.25); cx.fill();
+  }
+  if (m === 'play') {
+    $('t0').textContent = clock(au.currentTime); $('t1').textContent = clock(total());
+    cv.setAttribute('aria-valuemax', Math.round(total())); cv.setAttribute('aria-valuenow', Math.round(au.currentTime)); cv.setAttribute('aria-valuetext', clock(au.currentTime));
+    if (!au.paused) paintWords();
+  } else { $('t0').textContent = m === 'recording' ? clock(live.elapsed + (now - liveAt)) : ''; $('t1').textContent = ''; }
+}
+const frac = e => { const r = cv.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); seek(frac(e) * total()); };
+cv.onpointermove = e => { hover = frac(e); if (e.buttons) seek(hover * total()); };
+cv.onpointerleave = () => hover = null;
+cv.onkeydown = e => { const d = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (d) { e.preventDefault(); seek(au.currentTime + d); } };
+
+/* ---- live state ---- */
+let liveAt = 0, beat = 0;
+async function tick() {
+  try {
+    const was = live.state; live = await api('state'); liveAt = performance.now() / 1000;
+    if (live.error && live.error !== lastError) toast(live.error); lastError = live.error;
+    if (live.state !== was) {
+      if (live.state === 'recording' && !edit && cur?.id !== live.meeting_id && au.paused) { tab = 'transcript'; await open(live.meeting_id); }
+      else if (live.state === 'idle' && cur && !edit) { await refresh(); render(1); }
+      dock();
+    } else if (isLive() && !edit && ++beat % 5 === 0) await refresh();
+    if (isLive() && $('len')) $('len').textContent = clock(cur.end ? length() : live.elapsed);
+  } catch (e) { if (live.state !== 'offline') { toast(e.message); live = { state: 'idle', levels: [], elapsed: 0 }; } }
+  setTimeout(tick, live.state === 'idle' ? 2000 : 400);
+}
+
+/* ---- search ---- */
+let hit = 0;
+function runFind() {
+  const q = $('q').value.trim().toLowerCase(); view(1);
+  if (!q) { $('hits').textContent = ''; return; }
+  let total = 0;
+  document.querySelectorAll('#view .seg').forEach(el => {
+    const t = segs[el.dataset.i].text, low = t.toLowerCase(); let i = 0, k, h = '';
+    if (!low.includes(q) || low.length !== t.length) return;
+    while ((k = low.indexOf(q, i)) >= 0) { h += esc(t.slice(i, k)) + `<mark>${esc(t.slice(k, k + q.length))}</mark>`; i = k + q.length; total++; }
+    el.innerHTML = h + esc(t.slice(i));
+  });
+  hit = 0; jump(0);
+}
+function jump(d) {
+  const ms = document.querySelectorAll('#view mark'); if (!ms.length) { $('hits').textContent = 'No matches'; return; }
+  ms[hit]?.classList.remove('cur'); hit = (hit + d + ms.length) % ms.length; ms[hit].classList.add('cur');
+  ms[hit].scrollIntoView({ block: 'center', behavior: still.matches ? 'auto' : 'smooth' }); $('hits').textContent = `${hit + 1} of ${ms.length}`;
+}
+function closeFind() { if (!$('find').classList.contains('open')) return; $('find').classList.remove('open'); $('q').value = ''; $('hits').textContent = ''; view(1); }
+$('bFind').onclick = () => { if (tab !== 'transcript') { tab = 'transcript'; render(1); } $('find').classList.add('open'); setTimeout(() => $('q').focus(), 60); };
+$('bFindX').onclick = () => { closeFind(); $('bFind').focus(); };
+$('q').oninput = runFind;
+$('q').onkeydown = e => { if (e.key === 'Enter') jump(e.shiftKey ? -1 : 1); };
+
+/* ---- menu, dialogs, clicks ---- */
+const plain = () => `${cur.title}\n${new Date(cur.start).toLocaleString()}\n\n${cur.summary ? cur.summary + '\n\n## Transcript\n' : ''}${cur.transcript}\n`;
+const ACTIONS = {
+  sum: ['spark', () => cur.summary ? 'Summarize again' : 'Summarize with Gemini', summarize, () => segs.length && !isLive() && !cur.summarizing],
+  copy: ['copy', () => 'Copy ' + tab, async () => { await navigator.clipboard.writeText(tab === 'summary' ? cur.summary : cur.transcript); toast('Copied'); }, () => cur[tab]],
+  save: ['save', () => 'Download as text', () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([plain()], { type: 'text/plain' })); a.href = u; a.download = cur.title.replace(/[^\p{L}\p{N} _-]/gu, '') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }, () => true],
+  undo: ['undo', () => 'Restore original', async () => { if (!await ask('Restore the original transcript?', 'Every edit you made to the transcript will be lost.', 'Restore')) return; cur = await api(`meetings/${cur.id}/restore`, 'POST'); parse(cur); render(); }, () => cur.edited],
+  prefs: ['gear', () => 'Settings', () => openPrefs(), () => true],
+  del: ['bin', () => 'Delete meeting', async () => { if (!await ask('Delete this meeting?', 'The transcript, summary and audio are removed for good.', 'Delete')) return; au.pause(); await api('meetings/' + cur.id, 'DELETE'); cur = null; segs = []; turns = []; au.removeAttribute('src'); await first(); toast('Meeting deleted'); }, () => !isLive()],
+};
+function menu(on) {
+  $('menu').hidden = !on; $('bMenu').setAttribute('aria-expanded', on);
+  if (on) $('menu').innerHTML = Object.entries(ACTIONS).filter(([k]) => k !== 'undo' || cur.edited).map(([k, [i, label, , ok]]) => `<button data-act="${k}" class="${k === 'del' ? 'danger' : ''}" ${ok() ? '' : 'disabled'}>${ico(i)}${label()}</button>`).join('');
+}
+$('bMenu').onclick = e => { e.stopPropagation(); menu($('menu').hidden); };
+$('menu').onclick = guard(async e => { const b = e.target.closest('[data-act]'); if (b) { menu(false); await ACTIONS[b.dataset.act][2](); } });
+document.addEventListener('click', e => { if (!e.target.closest('#menu')) menu(false); });
+$('bEdit').onclick = guard(async () => { if (edit) await save(); else setEdit(true); });
+$('bCancel').onclick = async () => { if (await leaveEdit()) setEdit(false); };
+$('bList').onclick = guard(async () => { if (!await leaveEdit()) return; if (edit) setEdit(false); $('lq').value = ''; await rows(); $('list').showModal(); });
+$('lq').oninput = guard(rows);
+$('rows').onclick = guard(async e => { const b = e.target.closest('[data-id]'); if (b) { $('list').close(); await open(b.dataset.id); } });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) { const r = d.getBoundingClientRect(); if (e.target !== d || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+page.addEventListener('click', guard(async e => {
+  const go = e.target.closest('[data-go]');
+  if (go && go.dataset.go !== tab) {
+    if (!await leaveEdit()) return;
+    if (edit) setEdit(false);
+    closeFind(); tab = go.dataset.go;
+    document.querySelector('.tabs').dataset.tab = tab; document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.go === tab)); return view();
+  }
+  if (e.target.closest('[data-sum]')) return summarize();
+  if (e.target.closest('#chev')) { shut = !shut; document.querySelector('.card').classList.toggle('shut', shut); $('chev').setAttribute('aria-expanded', !shut); return; }
+  const s = e.target.closest('.seg'); if (s && !edit && mode() === 'play' && !String(getSelection())) seek(segs[s.dataset.i].at);
+}));
+page.addEventListener('change', guard(async e => {
+  const l = e.target.dataset.line; if (l === undefined) return;
+  const lines = cur.summary.split('\n'); lines[l] = lines[l].replace(/\[[ x]\]/i, e.target.checked ? '[x]' : '[ ]');
+  cur.summary = lines.join('\n'); await api('meetings/' + cur.id, 'PATCH', { summary: cur.summary });
+}));
+page.addEventListener('pointermove', e => { const c = e.target.closest('.card'); if (c) { const r = c.getBoundingClientRect(); c.style.setProperty('--x', e.clientX - r.left + 'px'); c.style.setProperty('--y', e.clientY - r.top + 'px'); } });
+function openPrefs() {
+  const f = $('pf'); f.model.value = prefs.model; f.language.value = prefs.language; f.chunk_sec.value = prefs.chunk_sec; f.save_audio.checked = prefs.save_audio === 'yes';
+  f.gemini_key.value = ''; f.gemini_key.placeholder = prefs.gemini ? 'Already set' : 'Paste your key'; $('prefs').showModal();
+}
+$('bPrefs').onclick = () => { $('list').close(); openPrefs(); };
+$('pf').onsubmit = guard(async e => { e.preventDefault(); const f = $('pf'); prefs = await api('settings', 'PUT', { model: f.model.value, language: f.language.value, chunk_sec: f.chunk_sec.value, save_audio: f.save_audio.checked ? 'yes' : 'no', gemini_key: f.gemini_key.value }); $('prefs').close(); toast('Settings saved'); });
+addEventListener('scroll', () => $('crumb').classList.toggle('show', scrollY > 110), { passive: true });
+addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') { menu(false); if (edit) $('bCancel').click(); else closeFind(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's' && edit) { e.preventDefault(); $('bEdit').click(); }
+  if (e.target.closest('input, textarea, button, [contenteditable]') || e.ctrlKey || e.metaKey) return;
+  if (e.key === ' ' && mode() === 'play') { e.preventDefault(); $('bBig').click(); }
+  if (e.key === '/' && cur && !edit) { e.preventDefault(); $('bFind').click(); }
+});
+async function first() {
+  const ms = await api('meetings'), want = location.hash.slice(1), id = live.meeting_id || ms.find(m => m.id === want)?.id || ms[0]?.id;
+  if (id) await open(id); else { history.replaceState(null, '', '/'); render(); }
+}
+guard(async () => { prefs = await api('settings'); live = await api('state'); await first(); })().finally(() => { if (!page.innerHTML) render(); draw(); tick(); });
+</script>
+</body>
+</html>
