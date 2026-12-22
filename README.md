@@ -55,3 +55,7 @@ Paste a key in Settings (saved to `.env`). A transcript is sent to Google only w
 | `ui/index.html` | the page |
 
 `data/<date>_<time>/` holds `transcript.txt`, `summary.md`, `original.txt` (before your first edit), and `audio.ogg` and `peaks.txt` if you keep audio.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
